@@ -62,58 +62,64 @@ float border_fog(vec3 scene_pos, vec3 world_dir) {
     return fog;
 }
 
+// Each term below is exactly 1 (no fog) while its density is 0, so the
+// uniform conditions only skip work that cannot change the result
 vec4 common_fog(float view_dist, const bool sky) {
     vec4 fog = vec4(vec3(0.0), 1.0);
 
     // Lava fog
-    float lava_fog = spherical_fog(
-        view_dist,
-        lava_fog_start,
-        lava_fog_density * float(isEyeInWater == 2)
-    );
-    fog.rgb += lava_fog_color - lava_fog_color * lava_fog;
-    fog.a *= lava_fog;
+    if (isEyeInWater == 2) {
+        float lava_fog
+            = spherical_fog(view_dist, lava_fog_start, lava_fog_density);
+        fog.rgb += lava_fog_color - lava_fog_color * lava_fog;
+        fog.a *= lava_fog;
+    }
 
     // Powdered snow fog
-    float snow_fog = spherical_fog(
-        view_dist,
-        snow_fog_start,
-        snow_fog_density * float(isEyeInWater == 3)
-    );
-    fog.rgb += snow_fog_color - snow_fog_color * snow_fog;
-    fog.a *= snow_fog;
+    if (isEyeInWater == 3) {
+        float snow_fog
+            = spherical_fog(view_dist, snow_fog_start, snow_fog_density);
+        fog.rgb += snow_fog_color - snow_fog_color * snow_fog;
+        fog.a *= snow_fog;
+    }
 
     // Blindness fog
-    fog *= mix(
-        1.0,
-        spherical_fog(
-            view_dist,
-            blindness_fog_start,
-            blindness * blindness_fog_density
-        ),
-        blindness
-    );
+    if (blindness != 0.0) {
+        fog *= mix(
+            1.0,
+            spherical_fog(
+                view_dist,
+                blindness_fog_start,
+                blindness * blindness_fog_density
+            ),
+            blindness
+        );
+    }
 
     // Darkness fog
-    fog *= mix(
-        1.0,
-        spherical_fog(
-            view_dist,
-            darkness_fog_start,
-            darknessFactor * darkness_fog_density
-        ),
-        darknessFactor
-    );
+    if (darknessFactor != 0.0) {
+        fog *= mix(
+            1.0,
+            spherical_fog(
+                view_dist,
+                darkness_fog_start,
+                darknessFactor * darkness_fog_density
+            ),
+            darknessFactor
+        );
+    }
 
 #if defined WORLD_OVERWORLD && defined CAVE_FOG
     // Cave fog
-    float cave_fog = spherical_fog(
-        view_dist,
-        cave_fog_start,
-        cave_fog_density * biome_cave * float(!sky)
-    );
-    fog.rgb += cave_fog_color - cave_fog_color * cave_fog;
-    fog.a *= cave_fog;
+    if (!sky && biome_cave != 0.0) {
+        float cave_fog = spherical_fog(
+            view_dist,
+            cave_fog_start,
+            cave_fog_density * biome_cave
+        );
+        fog.rgb += cave_fog_color - cave_fog_color * cave_fog;
+        fog.a *= cave_fog;
+    }
 #endif
 
 #if defined WORLD_NETHER

@@ -100,6 +100,14 @@ void main() {
 
     float depth = texelFetch(combined_depth_tex, view_texel, 0).x;
 
+    // Sky: nothing below is used. fix_hand_depth() never moves a depth to or
+    // from 1.0, so testing before it is the same test
+    if (depth == 1.0) {
+        ambient = vec4(1.0, 0.0, 0.0, 0.0);
+        ambient_history_data = vec2(0.0);
+        return;
+    }
+
 #ifndef NORMAL_MAPPING
     vec4 gbuffer_data = texelFetch(colortex1, view_texel, 0);
 #else
@@ -133,12 +141,6 @@ void main() {
     vec3 scene_pos = view_to_scene_space(view_pos);
 
     vec3 previous_screen_pos = reproject_scene_space(scene_pos, false, false);
-
-    if (depth == 1.0) {
-        ambient = vec4(1.0, 0.0, 0.0, 0.0);
-        ambient_history_data = vec2(0.0);
-        return;
-    }
 
 #ifdef NORMAL_MAPPING
     vec3 world_normal = decode_unit_vector(gbuffer_data.xy);

@@ -158,8 +158,10 @@ Material material_from(
     // Using binary split search to minimise branches per fragment (TODO:
     // measure impact)
 
-    vec3 hsl = rgb_to_hsl(albedo_srgb);
-    vec3 albedo_sqrt = sqrt(material.albedo);
+    // Evaluated where used, so that the common branches, which read hsl.z
+    // only or neither, skip the rest. Neither input changes below
+#define hsl rgb_to_hsl(albedo_srgb)
+#define albedo_sqrt sqrt(material.albedo)
 
     if (material_mask < 32u) { // 0-32
         if (material_mask < 16u) { // 0-16
@@ -462,8 +464,6 @@ Material material_from(
                         } else { // 27
 // Copper
 #ifdef HARDCODED_SPECULAR
-                            vec3 hsl = rgb_to_hsl(albedo_srgb);
-
                             material.roughness = 0.5;
                             material.f0 = vec3(0.01);
                             material.ssr_multiplier = 1.0;
@@ -490,8 +490,6 @@ Material material_from(
                         if (material_mask == 28u) { // 28
 // Copper
 #ifdef HARDCODED_SPECULAR
-                            vec3 hsl = rgb_to_hsl(albedo_srgb);
-
                             material.roughness = 0.5;
                             material.f0 = vec3(0.01);
                             material.ssr_multiplier = 1.0;
@@ -837,6 +835,9 @@ Material material_from(
         material.sss_amount = 0.5;
 #endif
     }
+
+#undef hsl
+#undef albedo_sqrt
 
     return material;
 }

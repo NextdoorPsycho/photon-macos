@@ -251,14 +251,16 @@ vec3 get_lpv_blocklight(
 #endif
 #endif
 
-        // Darkness effect
-        float darkness_factor
-            = mix(1.0,
-                  dampen(abs(cos(2.0 * frameTimeCounter))) * 0.67 + 0.2,
-                  darknessFactor)
-                * 0.75
-            + 0.25;
-        lpv_blocklight *= darkness_factor;
+        // Darkness effect (the factor is exactly 1 without it)
+        if (darknessFactor != 0.0) {
+            float darkness_factor
+                = mix(1.0,
+                      dampen(abs(cos(2.0 * frameTimeCounter))) * 0.67 + 0.2,
+                      darknessFactor)
+                    * 0.75
+                + 0.25;
+            lpv_blocklight *= darkness_factor;
+        }
 
         float distance_fade = lpv_distance_fade(scene_pos);
 

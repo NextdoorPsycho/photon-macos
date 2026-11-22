@@ -97,6 +97,10 @@ vec3 get_specular_highlight(
     const float light_radius = SUN_ANGULAR_RADIUS * degree;
 #endif
 
+    if (NoL <= eps) {
+        return vec3(0.0);
+    }
+
     vec3 fresnel;
     if (material.is_hardcoded_metal) {
         fresnel = fresnel_lazanyi_2019(LoH, material.f0, material.f82);
@@ -106,9 +110,6 @@ vec3 get_specular_highlight(
         fresnel = fresnel_dielectric(LoH, material.f0.x);
     }
 
-    if (NoL <= eps) {
-        return vec3(0.0);
-    }
     if (all(lessThan(fresnel, vec3(1e-2)))) {
         return vec3(0.0);
     }
@@ -226,10 +227,11 @@ vec3 trace_specular_ray(
     const vec3 hit_pos = vec3(0.0);
 #endif
 
+    // Evaluated where used: a hit with border_attenuation 1 does not need it
 #ifdef SKY_REFLECTIONS
-    vec3 sky_reflection = get_sky_reflection(ray_dir, skylight, hit_pos);
+#define sky_reflection get_sky_reflection(ray_dir, skylight, hit_pos)
 #else
-    const vec3 sky_reflection = vec3(0.0);
+#define sky_reflection vec3(0.0)
 #endif
 
     if (hit) {
@@ -289,10 +291,16 @@ vec3 trace_specular_ray(
         reflection = reflection * analytic_fog[1] + analytic_fog[0];
 #endif
 
+        // A full weight mix returns the reflection alone
+        if (border_attenuation == 1.0) {
+            return reflection;
+        }
+
         return mix(sky_reflection, reflection, border_attenuation);
     } else {
         return sky_reflection;
     }
+#undef sky_reflection
 }
 
 vec3 get_specular_reflections(

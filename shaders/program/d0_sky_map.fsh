@@ -141,19 +141,31 @@ uniform sampler2D colortex4;
 // Returns the nine order 2 coefficients, three per matrix column
 mat3[3] integrate_sky_sh() {
     const int sample_count = 256;
+    // Only these few texels run the loop, so nothing hides the fetch latency.
+    // Issue the fetches in batches; samples and accumulation order are as
+    // before
+    const int batch_size = 8;
 
     mat3[3] sh = mat3[3](mat3(0.0), mat3(0.0), mat3(0.0));
 
-    for (int i = 0; i < sample_count; ++i) {
-        vec3 direction
-            = uniform_hemisphere_sample(vec3(0.0, 1.0, 0.0), r2(i));
-        vec3 radiance = texture(colortex4, project_sky(direction)).rgb;
-        mat3 coeff = sh_coeff_order_2(direction);
+    for (int i = 0; i < sample_count; i += batch_size) {
+        vec3 direction[batch_size];
+        vec3 radiance[batch_size];
 
-        for (int band = 0; band < 3; ++band) {
-            sh[0][band] += radiance * coeff[0][band];
-            sh[1][band] += radiance * coeff[1][band];
-            sh[2][band] += radiance * coeff[2][band];
+        for (int j = 0; j < batch_size; ++j) {
+            direction[j]
+                = uniform_hemisphere_sample(vec3(0.0, 1.0, 0.0), r2(i + j));
+            radiance[j] = texture(colortex4, project_sky(direction[j])).rgb;
+        }
+
+        for (int j = 0; j < batch_size; ++j) {
+            mat3 coeff = sh_coeff_order_2(direction[j]);
+
+            for (int band = 0; band < 3; ++band) {
+                sh[0][band] += radiance[j] * coeff[0][band];
+                sh[1][band] += radiance[j] * coeff[1][band];
+                sh[2][band] += radiance[j] * coeff[2][band];
+            }
         }
     }
 

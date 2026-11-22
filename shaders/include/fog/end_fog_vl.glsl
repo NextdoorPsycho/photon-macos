@@ -128,6 +128,23 @@ mat2x3 raymarch_end_fog(
 
     float LoV = dot(world_dir, light_dir);
 
+    // Multiple scattering terms summed once; only density, shadow and
+    // transmittance change per step
+    float phase_light = 0.0;
+    float phase_ambient = 0.0;
+    float anisotropy = 1.0;
+    float scattering_amount = 1.0;
+    for (uint i = 0u; i < multiple_scattering_iterations; ++i) {
+        float mie_phase = 0.7 * henyey_greenstein_phase(LoV, 0.5 * anisotropy)
+            + 0.3 * isotropic_phase;
+
+        phase_light += mie_phase * scattering_amount;
+        phase_ambient += isotropic_phase * scattering_amount;
+
+        anisotropy *= 0.5;
+        scattering_amount *= 0.5;
+    }
+
     vec3 scattering = vec3(0.0);
     vec3 transmittance = vec3(1.0);
 
@@ -159,24 +176,10 @@ mat2x3 raymarch_end_fog(
 
         vec3 visible_scattering = step_transmitted_fraction * transmittance;
 
-        float anisotropy = 1.0;
-        float scattering_amount = 1.0;
-        for (uint i = 0u; i < multiple_scattering_iterations; ++i) {
-            float mie_phase
-                = 0.7 * henyey_greenstein_phase(LoV, 0.5 * anisotropy)
-                + 0.3 * isotropic_phase;
-
-            // Sunlight
-            scattering += density * light_color * mie_phase * shadow
-                * visible_scattering * scattering_amount;
-
-            // Ambient light
-            scattering += density * ambient_color * isotropic_phase
-                * visible_scattering * scattering_amount;
-
-            anisotropy *= 0.5;
-            scattering_amount *= 0.5;
-        }
+        // Sunlight and ambient light
+        scattering += density * visible_scattering
+            * (light_color * (shadow * phase_light)
+               + ambient_color * phase_ambient);
 
 #ifdef END_GLOW
         // Emission

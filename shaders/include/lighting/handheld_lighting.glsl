@@ -53,15 +53,20 @@ float get_handheld_light_falloff(vec3 scene_pos, float ao) {
 }
 
 vec3 get_handheld_lighting(vec3 scene_pos, float ao) {
-#ifdef IS_IRIS
-    // Center light on player rather than camera
-    scene_pos += relativeEyePosition;
-#endif
-
     // Sum the two hands so that two differently colored items both show
     vec3 handheld_color
         = get_handheld_light_color(heldItemId, heldBlockLightValue)
         + get_handheld_light_color(heldItemId2, heldBlockLightValue2);
+
+    // Nothing held that gives light: the product below would be 0
+    if (handheld_color == vec3(0.0)) {
+        return vec3(0.0);
+    }
+
+#ifdef IS_IRIS
+    // Center light on player rather than camera
+    scene_pos += relativeEyePosition;
+#endif
 
     float falloff = get_handheld_light_falloff(scene_pos, ao);
 

@@ -11,10 +11,17 @@
 
 #include "/include/global.glsl"
 
+#ifdef BLOOM
 layout(location = 0) out vec3 bloom_input;
 layout(location = 1) out vec4 result;
 
 /* RENDERTARGETS: 0,5 */
+#else
+// Without bloom nothing reads colortex0 before c19 overwrites it
+layout(location = 0) out vec4 result;
+
+/* RENDERTARGETS: 5 */
+#endif
 
 in vec2 uv;
 
@@ -395,5 +402,7 @@ void main() {
     draw_histogram(texel);
 #endif
 
+#ifdef BLOOM
     bloom_input = result.rgb;
+#endif
 }

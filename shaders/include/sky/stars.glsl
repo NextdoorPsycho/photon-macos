@@ -10,6 +10,12 @@ vec3 unstable_star_field(vec2 coord, float star_threshold) {
     vec4 noise = hash4(coord);
 
     float star = linear_step(star_threshold, 1.0, noise.x);
+
+    // No star in this cell; the terms below would multiply out to 0
+    if (star <= 0.0) {
+        return vec3(0.0);
+    }
+
     star = pow16(star) * STARS_INTENSITY;
 
     float temp = mix(min_temp, max_temp, noise.y);
@@ -52,6 +58,12 @@ vec3 draw_stars(vec3 ray_dir, float galaxy_luminance) {
 #else
     float star_threshold = 1.0 - 0.008 * STARS_COVERAGE;
 #endif
+
+    // During the day the threshold is exactly 1 and every cell gives
+    // linear_step(1, 1, x) = 0, as hash4 stays below 1
+    if (star_threshold == 1.0) {
+        return vec3(0.0);
+    }
 
     // Project ray direction onto the plane
     vec2 coord = ray_dir.xy * rcp(abs(ray_dir.z) + length(ray_dir.xy))

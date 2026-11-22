@@ -45,6 +45,11 @@ flat in vec3 tint;
 in vec3 scene_pos;
 #endif
 
+#if (defined PROGRAM_SHADOW_WATER || defined PROGRAM_SHADOW_FALLBACK)          \
+    && !defined COLORWHEEL
+flat in vec3 water_shadow_color;
+#endif
+
 #ifdef SHADOW_VOXEL_REDIRECT
 flat in int voxel_id;
 in float voxel_full;
@@ -117,29 +122,6 @@ vec3 refract_safe(vec3 I, vec3 N, float eta) {
     } else {
         return eta * I - (eta * NoI + sqrt(k)) * N;
     }
-}
-
-vec3 biome_water_coeff(vec3 biome_water_color) {
-    const float density_scale = 0.15;
-    const float biome_color_contribution = 0.33;
-
-    const vec3 base_absorption_coeff
-        = vec3(WATER_ABSORPTION_R, WATER_ABSORPTION_G, WATER_ABSORPTION_B)
-        * rec709_to_working_color;
-    const vec3 forest_absorption_coeff
-        = -density_scale * log(vec3(0.1245, 0.1797, 0.7108));
-
-#ifdef BIOME_WATER_COLOR
-    vec3 biome_absorption_coeff = -density_scale * log(biome_water_color + eps)
-        - forest_absorption_coeff;
-
-    return max0(
-        base_absorption_coeff
-        + biome_absorption_coeff * biome_color_contribution
-    );
-#else
-    return base_absorption_coeff;
-#endif
 }
 
 float get_water_caustics() {
@@ -231,12 +213,8 @@ void shadow_fragment() {
 #ifndef COLORWHEEL
     if (material_mask == 1) { // Water
 #if defined PROGRAM_SHADOW_WATER || defined PROGRAM_SHADOW_FALLBACK
-        vec3 biome_water_color = srgb_eotf_inv(tint) * rec709_to_working_color;
-        vec3 absorption_coeff = biome_water_coeff(biome_water_color);
-
         shadowcolor0_out = clamp(
-            0.25 * exp(-absorption_coeff * distance_through_water)
-                * get_water_caustics(),
+            water_shadow_color * get_water_caustics(),
             rcp(255.0) /* 0 is reserved */,
             1.0
         );
@@ -291,10 +269,17 @@ void main() {
     }
 #endif
 
+#ifdef SHADOW_OPAQUE_ONLY
+    // The tint is always zero here, and zero packs to the same bits for any
+    // dither value. Constant inputs let the tint math fold away
+    shadowcolor0_packed
+        = pack_shadow_color_depth(vec3(0.0), gl_FragCoord.z, 0.0);
+#else
     shadowcolor0_packed = pack_shadow_color_depth(
         shadowcolor0_out.rgb,
         gl_FragCoord.z,
         interleaved_gradient_noise(gl_FragCoord.xy, frameCounter)
     );
+#endif
 #endif
 }

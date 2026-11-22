@@ -65,6 +65,12 @@ float clouds_cirrus_density(vec2 coord, float altitude_fraction) {
 
     // Cirrocumulus
 
+    // amount <= 0.25 makes coverage 0, and the layer is then exactly 0:
+    // noisetex alpha peaks at 217/255, so linear_step(1, 1, x) clamps to 0
+    if (clouds_params.cirrocumulus_amount <= 0.25) {
+        return density_cirrus;
+    }
+
     float coverage = texture(
                          noisetex,
                          (0.0000026 / CLOUDS_CIRROCUMULUS_SIZE) * coord + 0.25

@@ -20,6 +20,13 @@ flat out vec3 tint;
 out vec3 scene_pos;
 #endif
 
+#if (defined PROGRAM_SHADOW_WATER || defined PROGRAM_SHADOW_FALLBACK)          \
+    && !defined COLORWHEEL
+// Shadow tint of water before caustics. It depends only on the flat vertex
+// color, so it is computed once per vertex instead of once per fragment
+flat out vec3 water_shadow_color;
+#endif
+
 #ifdef SHADOW_VOXEL_REDIRECT
 // Set for quads moved to the voxel atlas, see redirect_to_voxel_atlas()
 flat out int voxel_id;
@@ -89,6 +96,36 @@ uniform int frameCounter;
 #include "/include/lighting/shadows/distortion.glsl"
 #include "/include/vertex/displacement.glsl"
 
+#if (defined PROGRAM_SHADOW_WATER || defined PROGRAM_SHADOW_FALLBACK)          \
+    && !defined COLORWHEEL
+#include "/include/utility/color.glsl"
+
+const float distance_through_water = 5.0; // m
+
+vec3 biome_water_coeff(vec3 biome_water_color) {
+    const float density_scale = 0.15;
+    const float biome_color_contribution = 0.33;
+
+    const vec3 base_absorption_coeff
+        = vec3(WATER_ABSORPTION_R, WATER_ABSORPTION_G, WATER_ABSORPTION_B)
+        * rec709_to_working_color;
+    const vec3 forest_absorption_coeff
+        = -density_scale * log(vec3(0.1245, 0.1797, 0.7108));
+
+#ifdef BIOME_WATER_COLOR
+    vec3 biome_absorption_coeff = -density_scale * log(biome_water_color + eps)
+        - forest_absorption_coeff;
+
+    return max0(
+        base_absorption_coeff
+        + biome_absorption_coeff * biome_color_contribution
+    );
+#else
+    return base_absorption_coeff;
+#endif
+}
+#endif
+
 #if defined PHOTON_LPV_ATLAS
 #include "/include/lighting/lpv/atlas.glsl"
 #elif defined COLORED_LIGHTS
@@ -116,6 +153,20 @@ void main() {
     // No shadows, discard vertices now
     gl_Position = vec4(-1.0);
     return;
+#endif
+
+#if (defined PROGRAM_SHADOW_WATER || defined PROGRAM_SHADOW_FALLBACK)          \
+    && !defined COLORWHEEL
+    if (material_mask == 1) {
+        vec3 biome_water_color
+            = srgb_eotf_inv(tint) * rec709_to_working_color;
+        vec3 absorption_coeff = biome_water_coeff(biome_water_color);
+
+        water_shadow_color
+            = 0.25 * exp(-absorption_coeff * distance_through_water);
+    } else {
+        water_shadow_color = vec3(0.0);
+    }
 #endif
 
     bool is_top_vertex = uv.y < mc_midTexCoord.y;

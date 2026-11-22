@@ -45,11 +45,13 @@ float get_blocklight_falloff(float blocklight, float skylight, float ao) {
         1.0,
         clamp01(falloff)
     ); // Stronger AO further from the light source
-    falloff *= mix(
-        1.0,
-        ao * dampen(abs(cos(2.0 * frameTimeCounter))) * 0.67 + 0.2,
-        darknessFactor
-    ); // Pulsing blocklight with darkness effect
+    if (darknessFactor != 0.0) { // mix(1.0, x, 0.0) is 1
+        falloff *= mix(
+            1.0,
+            ao * dampen(abs(cos(2.0 * frameTimeCounter))) * 0.67 + 0.2,
+            darknessFactor
+        ); // Pulsing blocklight with darkness effect
+    }
     falloff *= 1.0 - 0.2 * time_noon * skylight
         - 0.2 * skylight; // Reduce blocklight intensity in daylight
     falloff += min(

@@ -114,13 +114,12 @@ vec3 shadow_pcf(
 
     float shadow = 0.0;
 
-    vec3 color_sum = vec3(0.0);
-    float weight_sum = 0.0;
-
-    // perform first 4 iterations and filter shadow color
+    // perform first 4 iterations
+    vec2[4] offsets;
     for (int i = 0; i < 4; ++i) {
         vec2 offset
             = vogel_disc_sample(i, step_count, dither * tau) * filter_radius;
+        offsets[i] = offset;
 
         vec2 uv = shadow_clip_pos.xy + offset;
         uv /= get_distortion_factor(uv);
@@ -130,10 +129,20 @@ vec3 shadow_pcf(
             shadowtex1,
             vec3(uv * shadow_region_scale, shadow_screen_pos.z)
         );
+    }
+
+    // exit early if fully shadowed, before the shadow color taps it ignores
+    if (shadow < eps) {
+        return vec3(0.0);
+    }
+
+    // filter shadow color over the same 4 offsets
+    vec3 color_sum = vec3(0.0);
+    float weight_sum = 0.0;
 
 #ifdef SHADOW_COLOR
-        // sample shadow color
-        uv = shadow_clip_pos_translucent.xy + offset;
+    for (int i = 0; i < 4; ++i) {
+        vec2 uv = shadow_clip_pos_translucent.xy + offsets[i];
         uv /= get_distortion_factor(uv);
         uv = uv * 0.5 + 0.5;
 
@@ -152,16 +161,14 @@ vec3 shadow_pcf(
 
         color_sum += color * weight;
         weight_sum += weight;
-#endif
     }
+#endif
 
     vec3 color = weight_sum > 0.0 ? color_sum * rcp(weight_sum) : vec3(1.0);
 
     // exit early if outside shadow
     if (shadow > 4.0 - eps) {
         return color;
-    } else if (shadow < eps) {
-        return vec3(0.0);
     }
 
     // perform remaining iterations
@@ -203,6 +210,18 @@ vec3 get_filtered_shadows(
     inout float sss_depth
 ) {
     sss_depth = 0.0;
+
+#ifndef PIXELATED_SHADOWS
+    // Beyond the shadow distance get_shadow_distance_fade() saturates to 1
+    // and the shadow map is not sampled. The margin keeps this test inside
+    // that region whatever the rounding
+    float radial = length_squared(scene_pos)
+        * rcp(sqr(min(shadowDistance, far)));
+    if (radial > 1.01) {
+        distance_fade = 1.0;
+        return vec3(1.0);
+    }
+#endif
 
     float NoL = dot(flat_normal, light_dir);
 

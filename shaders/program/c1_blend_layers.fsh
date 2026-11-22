@@ -435,11 +435,12 @@ void main() {
     // Blend clouds in front of translucents
 
 #if defined WORLD_OVERWORLD
-    float clouds_apparent_distance;
-    vec4 clouds_and_aurora
-        = read_clouds_and_aurora(refracted_uv, clouds_apparent_distance);
-
     if (is_translucent || is_translucent_lod) {
+        // Read inside the branch so the other pixels skip the texture reads
+        float clouds_apparent_distance;
+        vec4 clouds_and_aurora
+            = read_clouds_and_aurora(refracted_uv, clouds_apparent_distance);
+
         if (clouds_apparent_distance < view_distance) {
             fragment_color
                 = fragment_color * clouds_and_aurora.w + clouds_and_aurora.xyz;

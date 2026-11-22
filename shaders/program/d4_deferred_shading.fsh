@@ -150,8 +150,14 @@ uniform float eye_skylight;
 
 /*
 const bool colortex5MipmapEnabled = true;
-const bool colortex11MipmapEnabled = true;
 */
+
+// Clouds history mipmaps, only where read_clouds_and_aurora samples above
+// level 0. Not inside a comment: there the condition is not evaluated
+#if defined WORLD_OVERWORLD \
+    && !(defined PHOTON_NO_COMPUTE && defined BLOCKY_CLOUDS)
+const bool colortex11MipmapEnabled = true;
+#endif
 
 // ------------
 //   Includes
@@ -201,11 +207,6 @@ void main() {
     // Sample textures
 
     float depth = texelFetch(combined_depth_tex, texel, 0).x;
-    vec4 gbuffer_data_0 = texelFetch(colortex1, texel, 0);
-#if defined NORMAL_MAPPING || defined SPECULAR_MAPPING
-    vec4 gbuffer_data_1 = texelFetch(colortex2, texel, 0);
-#endif
-    vec4 overlays = texelFetch(colortex3, texel, 0);
 
     // Check for LoD terrain
 
@@ -236,20 +237,52 @@ void main() {
 #if defined WORLD_OVERWORLD
     // Atmosphere
 
-    vec3 atmosphere = atmosphere_scattering(
-        direction_world,
-        sun_color,
-        sun_dir,
-        moon_color,
-        moon_dir,
-        /* use_klein_nishina_phase */ depth == 1.0
-    );
+    // Terrain uses the atmosphere only in the border fog color, and
+    // mix(border_fog_color, fragment_color, 1.0) does not depend on it
+#if defined BLOCKY_CLOUDS
+    const bool need_atmosphere = true;
+#elif defined BORDER_FOG
+    float border_fog_amount
+        = depth == 1.0 ? 0.0 : border_fog(position_scene, direction_world);
+    bool need_atmosphere = border_fog_amount < 1.0;
+#else
+    bool need_atmosphere = depth == 1.0;
+#endif
+
+    vec3 atmosphere = vec3(0.0);
+    if (need_atmosphere) {
+        atmosphere = atmosphere_scattering(
+            direction_world,
+            sun_color,
+            sun_dir,
+            moon_color,
+            moon_dir,
+            /* use_klein_nishina_phase */ depth == 1.0
+        );
+    }
 
     // Read clouds/aurora/crepuscular rays
 
     float clouds_apparent_distance;
+#ifdef BLOCKY_CLOUDS
     vec4 clouds_and_aurora
         = read_clouds_and_aurora(uv, clouds_apparent_distance);
+#else
+    // Terrain uses the clouds color only for clouds in front of it and for
+    // rainbows (see below)
+    clouds_apparent_distance = read_clouds_apparent_distance(uv);
+
+    bool need_clouds_color = depth == 1.0
+        || sqr(clouds_apparent_distance) < length_squared(position_view);
+#ifdef RAINBOWS
+    need_clouds_color = need_clouds_color || !(rainbow_amount < eps);
+#endif
+
+    vec4 clouds_and_aurora = vec4(0.0, 0.0, 0.0, 1.0);
+    if (need_clouds_color) {
+        clouds_and_aurora = read_clouds_and_aurora_color(uv);
+    }
+#endif
 
     // Blocky clouds
 
@@ -312,6 +345,12 @@ void main() {
         // Apply purkinje shift
         fragment_color = purkinje_shift(fragment_color, vec2(0.0, 1.0));
     } else { // Terrain
+        vec4 gbuffer_data_0 = texelFetch(colortex1, texel, 0);
+#if defined NORMAL_MAPPING || defined SPECULAR_MAPPING
+        vec4 gbuffer_data_1 = texelFetch(colortex2, texel, 0);
+#endif
+        vec4 overlays = texelFetch(colortex3, texel, 0);
+
         // Sample ambient occlusion a while before using it (latency hiding)
 
         vec2 half_res_pos = gl_FragCoord.xy * 0.5 - 0.5;
@@ -640,30 +679,38 @@ void main() {
         float view_distance = length(position_view);
 
 #ifdef BORDER_FOG
-#if defined WORLD_OVERWORLD
-        vec3 horizon_dir = normalize(
-            vec3(direction_world.xz, min(direction_world.y, -0.1)).xzy
-        );
-        vec3 horizon_color = texture(colortex4, project_sky(horizon_dir)).rgb;
-
-        float horizon_factor
-            = linear_step(0.1, 1.0, exp(-75.0 * sqr(sun_dir.y + 0.0496)));
-        horizon_factor = clamp01(horizon_factor + step(0.01, rainStrength));
-        horizon_factor = max(
-            horizon_factor,
-            dampen(linear_step(0.15, 0.05, direction_world.y))
-        );
-
-        vec3 border_fog_color
-            = mix(atmosphere, horizon_color, sqr(horizon_factor))
-            * (1.0 - biome_cave);
-#else
-        vec3 border_fog_color
-            = texture(colortex4, project_sky(direction_world)).rgb;
+#if !defined WORLD_OVERWORLD || defined BLOCKY_CLOUDS
+        float border_fog_amount = border_fog(position_scene, direction_world);
 #endif
 
-        float border_fog = border_fog(position_scene, direction_world);
-        fragment_color = mix(border_fog_color, fragment_color, border_fog);
+        // Where border fog is 1, the mix below leaves fragment_color as is
+        if (border_fog_amount < 1.0) {
+#if defined WORLD_OVERWORLD
+            vec3 horizon_dir = normalize(
+                vec3(direction_world.xz, min(direction_world.y, -0.1)).xzy
+            );
+            vec3 horizon_color
+                = texture(colortex4, project_sky(horizon_dir)).rgb;
+
+            float horizon_factor
+                = linear_step(0.1, 1.0, exp(-75.0 * sqr(sun_dir.y + 0.0496)));
+            horizon_factor = clamp01(horizon_factor + step(0.01, rainStrength));
+            horizon_factor = max(
+                horizon_factor,
+                dampen(linear_step(0.15, 0.05, direction_world.y))
+            );
+
+            vec3 border_fog_color
+                = mix(atmosphere, horizon_color, sqr(horizon_factor))
+                * (1.0 - biome_cave);
+#else
+            vec3 border_fog_color
+                = texture(colortex4, project_sky(direction_world)).rgb;
+#endif
+
+            fragment_color
+                = mix(border_fog_color, fragment_color, border_fog_amount);
+        }
 #endif
 
         vec4 fog = common_fog(view_distance, false);
