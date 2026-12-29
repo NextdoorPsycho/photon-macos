@@ -98,7 +98,8 @@ On OpenGL with Iris 1.12, the game can crash when you change shader settings, th
   * [FourthEcho](https://github.com/FourthEcho) - German
 * [Emin](https://github.com/EminGT) - Shadow bias method from [Complementary Reimagined](https://www.complementary.dev/shaders/) (fully fixes peter panning and light leaking underground!)
 * [DrDesten](https://github.com/DrDesten) - Depth tolerance calculation for SSR (helps to prevent false reflections)
-* [Essentuan](https://github.com/Essentuan) - Photonics mod support
+* [Essentuan](https://github.com/Essentuan) - Photonics mod support and the sky map fix for distant terrain ([pull request 625](https://github.com/sixthsurge/photon/pull/625))
+* [cochcoder](https://github.com/cochcoder) - Skipping empty cloud layers and shadow lookups outside the shadow map ([pull request 724](https://github.com/sixthsurge/photon/pull/724))
 * [Jessie](https://github.com/Jessie-LC) - f0 and f82 values for labPBR hardcoded metals
 * [Sledgehammer Games](https://www.sledgehammergames.com/) - Bloom downsampling method used in Call of Duty Advanced Warfare (described [here](http://www.iryoku.com/next-generation-post-processing-in-call-of-duty-advanced-warfare))
 * http://momentsingrapics.de/ - Blue noise texture
