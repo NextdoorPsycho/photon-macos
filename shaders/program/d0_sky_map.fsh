@@ -11,6 +11,11 @@
 
 #include "/include/global.glsl"
 
+// Border fog on terrain reads this map and gets volumetric fog on top. The fog
+// distance here must not grow with the LoD distance, or distant terrain is
+// fogged twice
+#undef LOD_MOD_ACTIVE
+
 layout(location = 0) out vec3 sky_map;
 
 /* RENDERTARGETS: 4 */
@@ -125,15 +130,16 @@ uniform float biome_may_snow;
 #include "/include/sky/aurora.glsl"
 #endif
 
+#include "/include/misc/lightning_flash.glsl"
 #include "/include/sky/projection.glsl"
 #include "/include/sky/sky.glsl"
+#include "/include/sky/sky_sh.glsl"
+#include "/include/utility/checkerboard.glsl"
 
 #if defined WORLD_OVERWORLD && defined SH_SKYLIGHT && defined PHOTON_NO_COMPUTE
 // Sky SH without the compute shader (program/d4a_generate_sky_sh.csh). The
 // same integral is taken here, per output texel, over last frame's sky map
 #define SKY_SH_IN_FRAGMENT
-
-uniform bool world_age_changed;
 
 #include "/include/lighting/colors/light_color.glsl"
 #include "/include/utility/random.glsl"
@@ -219,10 +225,24 @@ void main() {
                 sky_map = coeff[band / 3][band % 3];
             }
 
-            sky_map = mix(previous, sky_map, world_age_changed ? 1.0 : 0.05);
+            bool history_empty
+                = texelFetch(colortex4, ivec2(texel.x, 11), 0).rgb == vec3(0.0);
+            sky_map = blend_sky_sh(previous, sky_map, history_empty);
         }
 #endif
     } else { // Draw sky map
+#if defined WORLD_OVERWORLD
+        if (!is_block_due(texel, 8, frameCounter) && !world_age_changed
+            && LIGHTNING_FLASH_UNIFORM == 0.0) {
+            sky_map = texelFetch(colortex4, texel, 0).rgb;
+
+            // Black after the buffer was created
+            if (sky_map != vec3(0.0)) {
+                return;
+            }
+        }
+#endif
+
         vec3 ray_dir = unproject_sky(uv);
 
         sky_map = draw_sky(ray_dir);

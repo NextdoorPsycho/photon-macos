@@ -100,7 +100,6 @@ vec3 get_lpv_fog_scattering(
     vec3 ray_end_world,
     float dither
 ) {
-    const uint step_count = LPV_VL_STEPS;
     const float step_ratio = 1.1;
 
     vec3 ray_direction_world;
@@ -123,18 +122,32 @@ vec3 get_lpv_fog_scattering(
         )
     );
 
-    // Geometric sample distribution
-    const float initial_step_scale = step_ratio == 1.0
-        ? rcp(float(step_count))
-        : (step_ratio - 1.0) / (pow(step_ratio, float(step_count)) - 1.0);
+    // Geometric sample distribution. A short ray takes fewer steps: its first
+    // step is as long as on a ray that reaches the edge of the voxel volume
+    const float volume_reach = 0.5 * float(voxel_volume_size.x);
+    float step_count = clamp(
+        ceil(
+            log2(
+                1.0
+                + ray_length * rcp(volume_reach)
+                    * (pow(step_ratio, float(LPV_VL_STEPS)) - 1.0)
+            )
+            * rcp(log2(step_ratio))
+        ),
+        1.0,
+        float(LPV_VL_STEPS)
+    );
+    float initial_step_scale
+        = (step_ratio - 1.0) / (pow(step_ratio, step_count) - 1.0);
+
     float step_length = ray_length * initial_step_scale;
 
     vec3 ray_position_world = ray_origin_world;
 
     vec3 inscattered_light = vec3(0.0);
-    vec3 transmittance = vec3(1.0);
+    vec3 optical_depth = vec3(0.0);
 
-    for (uint i = 0u; i < step_count; ++i) {
+    for (uint i = 0u; i < uint(step_count); ++i) {
         vec3 dithered_position_world
             = ray_position_world + ray_direction_world * (dither * step_length);
 
@@ -146,19 +159,24 @@ vec3 get_lpv_fog_scattering(
                     * rcp(32.0 * 32.0)
                 );
 
-        vec3 light = sqrt(sample_lpv(dithered_position_world));
-        light *= sqrt(sqrt(light));
         mat2x3 coefficients = get_lpv_fog_coefficients(dithered_position_world)
             * step_length * distance_factor; // scattering, extinction
 
-        vec3 step_transmittance = exp(-coefficients[1]);
-        vec3 step_transmitted_fraction
-            = (1.0 - step_transmittance) / max(coefficients[1], eps);
+        vec3 light = sample_lpv(dithered_position_world);
 
-        vec3 visible_scattering = step_transmitted_fraction * transmittance;
+        // Most samples are far from any light source
+        if (light != vec3(0.0)) {
+            light = sqrt(light);
+            light *= sqrt(sqrt(light));
 
-        inscattered_light += light * visible_scattering * coefficients[0];
-        transmittance *= step_transmittance;
+            vec3 step_transmitted_fraction = (1.0 - exp(-coefficients[1]))
+                / max(coefficients[1], eps);
+
+            inscattered_light += light * coefficients[0]
+                * step_transmitted_fraction * exp(-optical_depth);
+        }
+
+        optical_depth += coefficients[1];
 
         ray_position_world += ray_direction_world * step_length;
         step_length *= step_ratio;

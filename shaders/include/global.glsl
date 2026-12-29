@@ -72,6 +72,12 @@
 #define PHOTON_SHADOW_DEPTH0_IN_COLOR
 #endif
 
+// Distant terrain would add three depth textures to deferred shading there.
+// The combined depth replaces them, its lowest bit marks distant terrain
+#if defined PHOTON_NO_COMPUTE && defined LOD_MOD_ACTIVE
+#define PHOTON_LOD_FLAG_IN_DEPTH
+#endif
+
 // On the atlas path the terrain shadow programs also fill the voxel atlas: on
 // some frames the vertex shader moves quads onto their block's texel instead
 // of drawing them as shadow casters (see redirect_to_voxel_atlas())

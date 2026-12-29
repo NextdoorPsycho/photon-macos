@@ -19,6 +19,7 @@ layout(location = 0) out vec3 scene_color;
 in vec2 uv;
 
 uniform sampler2D colortex0;
+uniform sampler2D colortex5; // Scene history, alpha = pixel age
 
 uniform vec2 view_pixel_size;
 
@@ -45,6 +46,20 @@ float max_of(float a, float b, float c, float d, float e) {
 
 void main() {
     ivec2 texel = ivec2(gl_FragCoord.xy);
+
+#if defined TAA && !defined TAAU
+    // A pixel with a long history is antialiased already, FXAA would only blur
+    // its textures
+    float strength
+        = 1.0 - linear_step(4.0, 8.0, texelFetch(colortex5, texel, 0).a);
+
+    if (strength == 0.0) {
+        scene_color = texelFetch(colortex0, texel, 0).rgb;
+        return;
+    }
+#else
+    const float strength = 1.0;
+#endif
 
     // Detecting where to apply AA
 
@@ -270,7 +285,7 @@ void main() {
         = sub_pixel_offset_2 * sub_pixel_offset_2 * subpixel_quality;
 
     // Pick the biggest of the two offsets.
-    final_offset = max(final_offset, sub_pixel_offset_final);
+    final_offset = max(final_offset, sub_pixel_offset_final) * strength;
 
     // Final read
 

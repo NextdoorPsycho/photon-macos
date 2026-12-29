@@ -76,10 +76,9 @@ uniform float time_noon;
 uniform float time_sunset;
 uniform float time_midnight;
 
-uniform bool world_age_changed;
-
 #include "/include/lighting/colors/light_color.glsl"
 #include "/include/sky/projection.glsl"
+#include "/include/sky/sky_sh.glsl"
 #include "/include/utility/random.glsl"
 #include "/include/utility/sampling.glsl"
 #include "/include/utility/spherical_harmonics.glsl"
@@ -180,29 +179,32 @@ void main() {
 #endif
 
     // Save SH coeff in colorimg4
-
-    float alpha = world_age_changed ? 1.0 : 0.05;
-
     if (i == 0u) {
-        for (uint band = 0u; band < 9u; ++band) {
-            vec3 sh_coeff = shared_memory[0][band];
-            vec3 sh_coeff_prev = imageLoad(colorimg4, ivec2(191, 2 + band)).rgb;
+        vec3 irradiance_up_prev = imageLoad(colorimg4, ivec2(191, 2 + 9)).rgb;
+        bool history_empty = irradiance_up_prev == vec3(0.0);
 
-            imageStore(colorimg4, ivec2(191, 2 + band), vec4(mix(sh_coeff_prev, sh_coeff, alpha), 0.0));
+        for (uint band = 0u; band < 9u; ++band) {
+            ivec2 texel = ivec2(191, 2 + band);
+            vec3 sh_coeff = blend_sky_sh(
+                imageLoad(colorimg4, texel).rgb,
+                shared_memory[0][band],
+                history_empty
+            );
+            imageStore(colorimg4, texel, vec4(sh_coeff, 0.0));
         }
 
         // Store irradiance facing up for forward lighting
-
         sh3 sh;
         for (uint band = 0u; band < 3u; ++band) {
             sh.f1[band] = shared_memory[0][band];
             sh.f2[band] = shared_memory[0][band + 3u];
             sh.f3[band] = shared_memory[0][band + 6u];
         }
-
-        vec3 irradiance_up = sh_evaluate_irradiance(sh, vec3(0.0, 1.0, 0.0), 1.0);
-        vec3 irradiance_up_prev = imageLoad(colorimg4, ivec2(191, 2 + 9)).rgb;
-
-        imageStore(colorimg4, ivec2(191, 2 + 9), vec4(mix(irradiance_up_prev, irradiance_up, alpha), 0.0));
+        vec3 irradiance_up = blend_sky_sh(
+            irradiance_up_prev,
+            sh_evaluate_irradiance(sh, vec3(0.0, 1.0, 0.0), 1.0),
+            history_empty
+        );
+        imageStore(colorimg4, ivec2(191, 2 + 9), vec4(irradiance_up, 0.0));
     }
 }

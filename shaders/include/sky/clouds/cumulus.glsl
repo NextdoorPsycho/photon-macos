@@ -38,34 +38,33 @@ float clouds_cumulus_altitude_shaping(float density, float altitude_fraction) {
 // without changing its mean erosion
 const float clouds_cumulus_detail_rms = 0.533;
 
-float clouds_cumulus_density(vec3 pos, bool fine_detail) {
+bool clouds_cumulus_contain(vec3 pos) {
     float r = length(pos);
+    return r >= clouds_cumulus_radius && r <= clouds_cumulus_top_radius;
+}
 
+float clouds_cumulus_coverage(vec3 pos) {
 #if defined CLOUDS_USE_LOCAL_COVERAGE_MAP
     // Get local coverage from precomputed coverage map - saves 1 sample and
     // some maths
     vec2 coverage_map_uv = project_clouds_cumulus_coverage_map(pos);
 
-    if (r < clouds_cumulus_radius || r > clouds_cumulus_top_radius
-        || clamp01(coverage_map_uv) != coverage_map_uv) {
-        return 0.0;
-    }
-
-    float density = texture(colortex8, coverage_map_uv).z;
+    return clamp01(coverage_map_uv) == coverage_map_uv
+        ? texture(colortex8, coverage_map_uv).z
+        : 0.0;
 #else
-    if (r < clouds_cumulus_radius || r > clouds_cumulus_top_radius) {
-        return 0.0;
-    }
-
-    float density = clouds_cumulus_local_coverage(pos.xz);
+    return clouds_cumulus_local_coverage(pos.xz);
 #endif
+}
 
+// For a position inside the layer
+float clouds_cumulus_density(vec3 pos, float coverage, bool fine_detail) {
     // Altitude shaping
 
-    float altitude_fraction
-        = (r - clouds_cumulus_radius) * clouds_params.l0_altitude_scale;
+    float altitude_fraction = (length(pos) - clouds_cumulus_radius)
+        * clouds_params.l0_altitude_scale;
 
-    density = clouds_cumulus_altitude_shaping(density, altitude_fraction);
+    float density = clouds_cumulus_altitude_shaping(coverage, altitude_fraction);
 
     if (density < eps) {
         return 0.0;
@@ -127,12 +126,15 @@ float clouds_cumulus_density(vec3 pos, bool fine_detail) {
 }
 
 float clouds_cumulus_density(vec3 pos) {
-    return clouds_cumulus_density(pos, true);
+    return clouds_cumulus_contain(pos)
+        ? clouds_cumulus_density(pos, clouds_cumulus_coverage(pos), true)
+        : 0.0;
 }
 
 float clouds_cumulus_optical_depth(
     vec3 ray_origin,
     vec3 ray_dir,
+    float coverage, // at the ray origin
     float dither,
     const uint step_count
 ) {
@@ -147,13 +149,21 @@ float clouds_cumulus_optical_depth(
 
     for (uint i = 0u; i < step_count; ++i, ray_pos += ray_step.xyz) {
         ray_step *= step_growth;
+        vec3 pos = ray_pos + ray_step.xyz * dither;
+
+        if (!clouds_cumulus_contain(pos)) {
+            continue;
+        }
+
+        // The coverage is the same all along a vertical ray
+        if (ray_dir.xz != vec2(0.0)) {
+            coverage = clouds_cumulus_coverage(pos);
+        }
+
         // The fine noise repeats every 200 m; a longer step only aliases it
         bool fine_detail = ray_step.w < 100.0;
-        optical_depth += clouds_cumulus_density(
-                             ray_pos + ray_step.xyz * dither,
-                             fine_detail
-                         )
-            * ray_step.w;
+        optical_depth
+            += clouds_cumulus_density(pos, coverage, fine_detail) * ray_step.w;
     }
 
     return optical_depth;
@@ -314,7 +324,12 @@ CloudsResult draw_cumulus_clouds(
         float altitude_fraction = (length(ray_pos) - clouds_cumulus_radius)
             * rcp(clouds_cumulus_thickness);
 
-        float density = clouds_cumulus_density(ray_pos);
+        if (!clouds_cumulus_contain(ray_pos)) {
+            continue;
+        }
+
+        float coverage = clouds_cumulus_coverage(ray_pos);
+        float density = clouds_cumulus_density(ray_pos, coverage, true);
 
         if (density < eps) {
             continue;
@@ -347,12 +362,14 @@ CloudsResult draw_cumulus_clouds(
         float light_optical_depth = clouds_cumulus_optical_depth(
             ray_pos,
             light_dir,
+            coverage,
             hash.x,
             lighting_steps
         );
         float sky_optical_depth = clouds_cumulus_optical_depth(
             ray_pos,
             sky_dir,
+            coverage,
             hash.y,
             ambient_steps
         );
@@ -381,6 +398,10 @@ CloudsResult draw_cumulus_clouds(
         distance_weight_sum += density;
     }
 
+    if (distance_weight_sum == 0.0) {
+        return clouds_not_hit;
+    }
+
     // Get main light color for this layer
     vec3 light_color
         = sunlight_color * atmosphere_transmittance(ray_origin, light_dir);
@@ -402,10 +423,8 @@ CloudsResult draw_cumulus_clouds(
         clear_sky
     );
 
-    float apparent_distance = (distance_weight_sum == 0.0)
-        ? 1e6
-        : (distance_sum / distance_weight_sum)
-            + distance(air_viewer_pos, ray_origin);
+    float apparent_distance = distance_sum / distance_weight_sum
+        + distance(air_viewer_pos, ray_origin);
 
     return CloudsResult(
         vec4(clouds_scattering, scattering.y),

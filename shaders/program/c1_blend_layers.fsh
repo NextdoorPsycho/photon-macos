@@ -351,7 +351,7 @@ void main() {
 
 #ifdef VOXY
             vec4 gbuffer_data = texelFetch(colortex16, texel, 0);
-            bool is_water = min_of(gbuffer_data) > eps;
+            bool is_water = max_of(gbuffer_data) > eps;
 #else
             vec4 gbuffer_data = texelFetch(colortex1, texel, 0);
 #endif

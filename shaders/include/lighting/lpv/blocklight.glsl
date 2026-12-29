@@ -3,7 +3,7 @@
 
 #include "voxelization.glsl"
 
-#if defined PHOTON_LPV_ATLAS && COLORED_LIGHTS_SHADOWS > 0
+#if COLORED_LIGHTS_SHADOWS > 0
 #include "/include/utility/dithering.glsl"
 #include "/include/utility/random.glsl"
 #endif
@@ -24,7 +24,53 @@ vec3 read_lpv_linear(vec3 pos) {
 }
 #endif
 
-#if defined PHOTON_LPV_ATLAS && COLORED_LIGHTS_SHADOWS > 0 && !defined NO_NORMAL
+#if COLORED_LIGHTS_SHADOWS > 0 && !defined NO_NORMAL
+#ifdef PHOTON_LPV_ATLAS
+// Offset in blocks from a voxel to the light source that lights it most.
+// Returns false where none is known
+bool read_light_source(ivec3 cell, out ivec3 offset) {
+    vec4 source = texelFetch(
+        light_atlas_sampler,
+        light_atlas_source_origin + voxel_to_atlas(cell, light_atlas_tiles_x),
+        0
+    );
+    offset = ivec3(round(source.xyz));
+
+    return source.a >= 0.5;
+}
+
+uint read_block_id(ivec3 cell) {
+    float memory = texelFetch(
+                       light_atlas_sampler,
+                       light_atlas_origin
+                           + voxel_to_atlas(cell, light_atlas_tiles_x),
+                       0
+    )
+                       .a;
+
+    return uint(clamp(abs(memory), 0.0, 2047.0) + 0.5) & 255u;
+}
+#else
+#include "light_source.glsl"
+
+uniform usampler3D voxel_sampler;
+
+// Offset in blocks from a voxel to the light source that lights it most.
+// Returns false where none is known
+bool read_light_source(ivec3 cell, out ivec3 offset) {
+    float source = (frameCounter & 1) == 0
+        ? texelFetch(light_sampler_a, cell, 0).a
+        : texelFetch(light_sampler_b, cell, 0).a;
+    offset = unpack_light_source(source);
+
+    return source != 0.0;
+}
+
+uint read_block_id(ivec3 cell) {
+    return texelFetch(voxel_sampler, cell, 0).x;
+}
+#endif
+
 // Share of the light that reaches a surface directly: 0 when the surface faces
 // away from the light source that lights its voxel, or when a ray to that
 // source through the voxel volume hits a full block. The ray aims at a
@@ -38,37 +84,20 @@ float get_lpv_light_visibility(vec3 voxel_pos, vec3 normal) {
     vec3 origin = voxel_pos + normal * 0.05;
     ivec3 cell = ivec3(floor(voxel_pos + normal * 0.5));
 
-    vec4 source = texelFetch(
-        light_atlas_sampler,
-        light_atlas_source_origin + voxel_to_atlas(cell, light_atlas_tiles_x),
-        0
-    );
+    ivec3 source_offset;
 
-    if (source.a < 0.5) {
+    if (!read_light_source(cell, source_offset)) {
         return 1.0;
     }
 
-    ivec3 source_cell = cell + ivec3(round(source.xyz));
+    ivec3 source_cell = cell + source_offset;
 
     if (clamp(source_cell, ivec3(0), voxel_volume_size - 1) != source_cell) {
         return 1.0;
     }
 
     // The offset is stale while lights change: it has to end at a light
-    uint source_id = uint(
-        clamp(
-            abs(texelFetch(
-                    light_atlas_sampler,
-                    light_atlas_origin
-                        + voxel_to_atlas(source_cell, light_atlas_tiles_x),
-                    0
-            )
-                    .a),
-            0.0,
-            2047.0
-        )
-        + 0.5
-    ) & 255u;
+    uint source_id = read_block_id(source_cell);
 
     if ((source_id & 127u) < 32u || (source_id & 127u) >= 80u) {
         return 1.0;
@@ -128,20 +157,7 @@ float get_lpv_light_visibility(vec3 voxel_pos, vec3 normal) {
             break;
         }
 
-        uint block_id = uint(
-            clamp(
-                abs(texelFetch(
-                        light_atlas_sampler,
-                        light_atlas_origin
-                            + voxel_to_atlas(cell, light_atlas_tiles_x),
-                        0
-                )
-                        .a),
-                0.0,
-                2047.0
-            )
-            + 0.5
-        ) & 255u;
+        uint block_id = read_block_id(cell);
 
         // Full blocks other than tinted glass
         if (block_id != 0u && block_id < 128u
@@ -226,7 +242,7 @@ vec3 get_lpv_blocklight(
 #endif
 #endif
 
-#if defined PHOTON_LPV_ATLAS && COLORED_LIGHTS_SHADOWS > 0 && !defined NO_NORMAL
+#if COLORED_LIGHTS_SHADOWS > 0 && !defined NO_NORMAL
         // After the lightmap share is fixed, so that it does not fill the
         // shadow back in. What is left in shadow stands for bounced light
         if (max_of(lpv_blocklight) > 0.005) {

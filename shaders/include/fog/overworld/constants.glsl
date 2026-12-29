@@ -2,8 +2,12 @@
 #define INCLUDE_FOG_OVERWORLD_CONSTANTS
 
 const uint air_fog_min_step_count = 8;
-const uint air_fog_max_step_count = 25;
+const uint air_fog_max_step_count = 20;
 const float air_fog_step_count_growth = 0.1;
+// Length of the steps near the camera on long rays in blocks, and how much it
+// grows per block above the sea, where the fog near the camera is thin
+const float air_fog_near_step = 6.0;
+const float air_fog_near_step_growth = 0.4;
 const float air_fog_volume_top = 320.0;
 const float air_fog_volume_bottom = SEA_LEVEL - 24.0;
 const vec2 air_fog_falloff_start

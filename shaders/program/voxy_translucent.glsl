@@ -33,6 +33,7 @@ OverworldFogParameters fog_params;
 #include "/include/lighting/specular_lighting.glsl"
 #include "/include/misc/lod_mod_support.glsl"
 #include "/include/misc/material_masks.glsl"
+#include "/include/misc/voxy_lod.glsl"
 #include "/include/surface/material.glsl"
 #include "/include/surface/water_normal.glsl"
 #include "/include/utility/color.glsl"
@@ -162,7 +163,8 @@ void voxy_emitFragment(VoxyFragmentParameters parameters) {
                   )
         * (float(int(parameters.face) & 1) * 2.0 - 1.0);
 
-    uint material_mask = max(parameters.customId - 10000u, 0u);
+    uint material_mask = get_voxy_material_mask(parameters.customId);
+    vec2 light_levels = get_voxy_light_levels(parameters.lightMap);
 
     // Get position
 
@@ -189,18 +191,17 @@ void voxy_emitFragment(VoxyFragmentParameters parameters) {
             parameters.tinting,
             dir_world,
             normal,
-            parameters.lightMap,
+            light_levels,
             layer_dist,
             alpha
         );
     } else {
-        vec2 unused = parameters.lightMap;
         material = material_from(
             base_color.rgb,
             material_mask,
             pos_scene + cameraPosition,
             normal,
-            unused
+            light_levels
         );
         alpha = base_color.a;
     }
@@ -211,7 +212,7 @@ void voxy_emitFragment(VoxyFragmentParameters parameters) {
         gbuffer_data.x = pack_unorm_2x8(parameters.tinting.rg);
         gbuffer_data.y = pack_unorm_2x8(parameters.tinting.b, alpha);
         gbuffer_data.z = pack_unorm_2x8(encode_unit_vector(normal));
-        gbuffer_data.w = pack_unorm_2x8(parameters.lightMap);
+        gbuffer_data.w = pack_unorm_2x8(light_levels);
     } else {
         gbuffer_data = vec4(0.0);
     }
@@ -232,7 +233,7 @@ void voxy_emitFragment(VoxyFragmentParameters parameters) {
     float NoH = (NoL + NoV) * halfway_norm;
     float LoH = LoV * halfway_norm + halfway_norm;
 
-    vec3 shadows = vec3(pow8(parameters.lightMap.y)); // Fake shadow
+    vec3 shadows = vec3(pow8(light_levels.y)); // Fake shadow
 #define sss_depth 0.0
 #define shadow_distance_fade 0.0
 
@@ -248,7 +249,7 @@ void voxy_emitFragment(VoxyFragmentParameters parameters) {
         normal,
         normal,
         shadows,
-        parameters.lightMap,
+        light_levels,
         1.0, // AO
         0.0, // Ambient SSS
         sss_depth,
@@ -261,6 +262,7 @@ void voxy_emitFragment(VoxyFragmentParameters parameters) {
         NoH,
         LoV
     );
+    fragment_color.rgb *= alpha; // blending expects premultiplied color
     fragment_color.a = alpha;
 
     // Apply fog

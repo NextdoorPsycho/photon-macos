@@ -31,8 +31,7 @@ layout(location = 0) out vec3 shadowcolor0_out;
 // Solid terrain is opaque whatever its texture holds, so its shadow needs no
 // texture lookup. Without a discard in the program the GPU can also reject
 // hidden fragments before shading them
-#if defined PHOTON_NO_COMPUTE && defined PROGRAM_SHADOW_SOLID                  \
-    && !defined COLORWHEEL
+#if defined PROGRAM_SHADOW_SOLID && !defined COLORWHEEL
 #define SHADOW_OPAQUE_ONLY
 #endif
 

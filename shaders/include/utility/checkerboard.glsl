@@ -58,4 +58,14 @@ const ivec2[16] checkerboard_offsets_4x4 = ivec2[16](
 #define clouds_checkerboard_offsets checkerboard_offsets_4x4
 #endif
 
+// For maps that change slowly: splits them into four sets of square blocks and
+// tells whether this frame draws the block a texel is in. Single texels would
+// leave no SIMD group idle. All sets come up within 7 frames, also where
+// frameCounter goes up by two per frame
+bool is_block_due(ivec2 texel, int block_size, int frame_counter) {
+    ivec2 block = texel / block_size % 2;
+
+    return block.x + 2 * block.y == (frame_counter + frame_counter / 4) % 4;
+}
+
 #endif // INCLUDE_UTILITY_CHECKERBOARD

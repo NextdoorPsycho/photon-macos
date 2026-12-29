@@ -68,6 +68,7 @@ uniform vec2 view_pixel_size;
 uniform vec2 taa_offset;
 
 uniform float world_age;
+uniform bool world_age_changed;
 uniform float eye_skylight;
 
 uniform float time_sunrise;
@@ -91,8 +92,9 @@ const vec3 sky_color = vec3(0.0);
 #include "/include/lighting/cloud_shadows.glsl"
 #include "/include/misc/lod_mod_support.glsl"
 #include "/include/sky/clouds/coverage_map.glsl"
+#include "/include/utility/checkerboard.glsl"
 
-void main() {
+void render_maps() {
     // Cloud shadow map
 
 #ifdef CLOUD_SHADOWS
@@ -108,4 +110,19 @@ void main() {
 #ifdef CLOUDS_CUMULUS_PRECOMPUTE_LOCAL_COVERAGE
     fragment_color.z = render_clouds_cumulus_coverage_map(uv);
 #endif
+}
+
+void main() {
+    // Both maps move by a fraction of a texel per frame, so most blocks can stay
+    // as they are in the buffer
+    bool keep = !is_block_due(ivec2(gl_FragCoord.xy), 16, frameCounter)
+        && !world_age_changed
+        && distance(cameraPosition, previousCameraPosition) < 4.0;
+
+    // Metal goes on after a discard, so the work needs its own branch
+    if (keep) {
+        discard;
+    } else {
+        render_maps();
+    }
 }

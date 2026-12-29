@@ -1,4 +1,5 @@
 #include "/include/global.glsl"
+#include "/include/misc/voxy_lod.glsl"
 #include "/include/utility/encoding.glsl"
 
 layout(location = 0) out vec4 gbuffer_data_0;
@@ -16,7 +17,7 @@ void voxy_emitFragment(VoxyFragmentParameters parameters) {
                   )
         * (float(int(parameters.face) & 1) * 2.0 - 1.0);
 
-    uint material_mask = max(parameters.customId - 10000u, 0u);
+    uint material_mask = get_voxy_material_mask(parameters.customId);
 
     // Encode gbuffer data
 
@@ -26,5 +27,5 @@ void voxy_emitFragment(VoxyFragmentParameters parameters) {
         clamp01(float(material_mask) * rcp(255.0))
     );
     gbuffer_data_0.z = pack_unorm_2x8(encode_unit_vector(normal));
-    gbuffer_data_0.w = pack_unorm_2x8(parameters.lightMap);
+    gbuffer_data_0.w = pack_unorm_2x8(get_voxy_light_levels(parameters.lightMap));
 }

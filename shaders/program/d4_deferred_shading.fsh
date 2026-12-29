@@ -210,7 +210,11 @@ void main() {
 
     // Check for LoD terrain
 
-#ifdef LOD_MOD_ACTIVE
+#if defined PHOTON_LOD_FLAG_IN_DEPTH
+    bool is_lod = (floatBitsToUint(depth) & 1u) == 1u;
+#define depth_mc depth
+#define depth_lod depth
+#elif defined LOD_MOD_ACTIVE
     float depth_mc = texelFetch(depthtex1, texel, 0).x;
     float depth_lod = texelFetch(lod_depth_tex_shading, texel, 0).x;
     bool is_lod = is_lod_terrain(depth_mc, depth_lod);
@@ -221,8 +225,12 @@ void main() {
 
     // Space conversions
 
+#ifdef PHOTON_LOD_FLAG_IN_DEPTH
+    bool is_hand = depth == 0.0;
+#else
     bool is_hand;
     fix_hand_depth(depth_mc, is_hand);
+#endif
 
     vec3 position_view = screen_to_view_space(
         combined_projection_matrix_inverse,
@@ -723,8 +731,17 @@ void main() {
         fragment_color = fragment_color * blocky_clouds.w + blocky_clouds.xyz;
 #else
         if (sqr(clouds_apparent_distance) < length_squared(position_view)) {
-            fragment_color
-                = fragment_color * clouds_and_aurora.w + clouds_and_aurora.xyz;
+            // Closed rooms and caves at cloud height have no clouds inside
+            float clouds_visibility = linear_step(
+                0.0,
+                2.0 / 15.0,
+                max(light_levels.y, eye_skylight)
+            );
+            fragment_color = mix(
+                fragment_color,
+                fragment_color * clouds_and_aurora.w + clouds_and_aurora.xyz,
+                clouds_visibility
+            );
         }
 #endif
 

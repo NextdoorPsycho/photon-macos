@@ -194,10 +194,12 @@ void main() {
         = CLOUDS_TEMPORAL_UPSCALING * CLOUDS_TEMPORAL_UPSCALING;
 
     ivec2 dst_texel = ivec2(gl_FragCoord.xy);
+    ivec2 src_texel_max
+        = ivec2(vec2(textureSize(colortex9, 0).xy) * taau_render_scale - 1.0);
     ivec2 src_texel = clamp(
         dst_texel / CLOUDS_TEMPORAL_UPSCALING,
         ivec2(0),
-        ivec2(vec2(textureSize(colortex9, 0).xy) * taau_render_scale - 1.0)
+        src_texel_max
     );
 
     vec4 current = texelFetch(colortex9, src_texel, 0);
@@ -235,6 +237,11 @@ void main() {
         // 0 signals hand
         combined_depth = 0.0;
     }
+#ifdef PHOTON_LOD_FLAG_IN_DEPTH
+    combined_depth = uintBitsToFloat(
+        (floatBitsToUint(combined_depth) & ~1u) | uint(is_lod)
+    );
+#endif
 #else
     const bool is_lod = false;
 #endif
@@ -388,9 +395,11 @@ void main() {
     float clouds_motion = clamp01(
         2.0 * length((uv - previous_uv) * view_res * taau_render_scale)
     );
-    vec2 spread_uv
-        = ((vec2(dst_texel - offset_1) + 0.5) / float(CLOUDS_TEMPORAL_UPSCALING)
-           + 0.5)
+    vec2 spread_texel
+        = (vec2(dst_texel - offset_1) + 0.5) / float(CLOUDS_TEMPORAL_UPSCALING)
+        + 0.5;
+    // With TAAU the buffer is black past the rendered part
+    vec2 spread_uv = min(spread_texel, vec2(src_texel_max) + 0.5)
         / vec2(textureSize(colortex9, 0));
     vec4 current_spread = textureLod(colortex9, spread_uv, 0.0);
     float ambient_spread = textureLod(colortex10, spread_uv, 0.0).y;
@@ -421,8 +430,15 @@ void main() {
     clouds_data.y = min(++pixel_age, CLOUDS_ACCUMULATION_LIMIT);
     clouds_data.z = mix(ambient_scattering, history_data.z, history_weight);
 
-    if (!disocclusion) {
-        const float spread_rate = 0.1;
+    if (clamp01(previous_uv) != previous_uv) {
+        // Came into view at the edge of the screen
+        clouds_history = max0(current_spread);
+        clouds_data.z = ambient_spread;
+    } else if (!disocclusion) {
+        // Average of all samples at first, so that the first ones do not show as
+        // grain while the camera turns
+        float spread_rate = max(0.1, rcp(pixel_age));
+
         clouds_history = mix(
             clouds_history,
             max0(mix(history, current_spread, spread_rate)),

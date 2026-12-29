@@ -338,6 +338,10 @@ void main() {
         history_color,
         distance_factor
     );
+
+    // Count only the frames that the blend weight averages, FXAA needs to know
+    // how well a moving pixel is antialiased
+    pixel_age = rcp(alpha);
 #else
     // Temporal upscaling
     vec2 pos = clamp01(uv + 0.5 * taa_offset * rcp(taau_render_scale))

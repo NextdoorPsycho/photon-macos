@@ -126,7 +126,19 @@ float get_screen_space_shadows(
     vec3 ray_dir
         = normalize(view_light_dir + 0.03 * uniform_sphere_sample(hash));
 
-#ifdef LOD_MOD_ACTIVE
+#if defined PHOTON_LOD_FLAG_IN_DEPTH
+    bool hit = raymarch_shadow(
+        combined_depth_tex,
+        combined_projection_matrix,
+        combined_projection_matrix_inverse,
+        vec3(position_screen_xy, depth),
+        position_view,
+        ray_dir,
+        has_sss,
+        dither,
+        sss_depth
+    );
+#elif defined LOD_MOD_ACTIVE
     // Which depth map to raymarch depends on distance
     // Closer fragments: use combined depth texture (so MC terrain can cast)
     // Further fragments: use LoD depth texture (maximise precision)

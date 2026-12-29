@@ -97,7 +97,9 @@ vec4 draw_distant_water(
 
     water_color.rgb
         += get_specular_highlight(water_material, NoL, NoV, NoH, LoV, LoH)
-        * light_color * cloud_shadows * fog_visibility;
+        * light_color * cloud_shadows * fog_visibility
+        // The back of a water surface has no highlight
+        * step(0.0, -dot(flat_normal, direction_world));
 #endif
 
     // Specular reflections

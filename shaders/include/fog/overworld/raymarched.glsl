@@ -11,14 +11,23 @@
 #include "/include/utility/random.glsl"
 #include "/include/utility/space_conversion.glsl"
 
-vec2 air_fog_density(vec3 world_pos) {
-    const vec2 mul = -rcp(air_fog_falloff_half_life);
-    const vec2 add = -mul * air_fog_falloff_start;
+// Height falloff of the fog, integrated from the altitude where it starts
+vec2 air_fog_falloff_integral(float altitude) {
+    const vec2 slope = rcp(air_fog_falloff_half_life);
 
-    vec2 density = exp2(min(world_pos.y * mul + add, 0.0));
+    vec2 height = altitude - air_fog_falloff_start;
 
+    return min(height, 0.0)
+        + (1.0 - exp2(-slope * max0(height))) * rcp(log(2.0) * slope);
+}
+
+// What else scales the fog density, for a point on the ray
+vec2 air_fog_density_scale(vec3 world_pos) {
     // fade away below sea level
-    density *= linear_step(air_fog_volume_bottom, SEA_LEVEL, world_pos.y);
+    vec2 scale = vec2(
+        linear_step(air_fog_volume_bottom, SEA_LEVEL, world_pos.y)
+        * (0.5 * OVERWORLD_FOG_INTENSITY)
+    );
 
 #ifdef AIR_FOG_CLOUDY_NOISE
     const vec3 wind = 0.0003 * vec3(1.0, 0.0, 0.7);
@@ -27,10 +36,10 @@ vec2 air_fog_density(vec3 world_pos) {
         = texture(noisetex, 0.001 * world_pos.xz + wind.xz * frameTimeCounter)
               .w;
 
-    density.y *= 4.0 * sqr(noise);
+    scale.y *= 4.0 * sqr(noise);
 #endif
 
-    return density * (0.5 * OVERWORLD_FOG_INTENSITY);
+    return scale;
 }
 
 mat2x3 raymarch_air_fog(
@@ -96,58 +105,82 @@ mat2x3 raymarch_air_fog(
     );
     step_count = min(step_count, air_fog_max_step_count);
 
-    float step_length = ray_length * rcp(float(step_count));
+    // The shadow map ends near the camera and the fog behind it is evenly lit,
+    // so only the near steps have to be short. The distance after a share s of
+    // the steps is s * (near_length + far_length * s)
+    float near_step = air_fog_near_step
+        + air_fog_near_step_growth * max0(eyeAltitude - SEA_LEVEL);
+    float near_length = min(ray_length, near_step * float(step_count));
+    float far_length = ray_length - near_length;
+    float rcp_step_count = rcp(float(step_count));
 
-    vec3 world_step = world_dir * step_length;
-    vec3 world_pos = world_start_pos
-        + world_dir * (distance_to_volume_start + step_length * dither);
+    vec3 volume_start = world_start_pos + world_dir * distance_to_volume_start;
+    shadow_start_pos += shadow_dir * distance_to_volume_start;
 
-    vec3 shadow_step = shadow_dir * step_length;
-    vec3 shadow_pos = shadow_start_pos
-        + shadow_dir * (distance_to_volume_start + step_length * dither);
+    // The height falloff is integrated over each step, which leaves no noise
+    // from it. A level ray is tilted a little to keep the quotient defined
+    float falloff_dir = abs(world_dir.y) < 1e-3 ? 1e-3 : world_dir.y;
+    vec2 falloff_start = air_fog_falloff_integral(volume_start.y);
+    float step_start = 0.0;
 
     vec3 transmittance = vec3(1.0);
 
     mat2x3 light_sun = mat2x3(0.0); // Rayleigh, mie
     mat2x3 light_sky = mat2x3(0.0); // Rayleigh, mie
 
-    for (int i = 0; i < step_count;
-         ++i, world_pos += world_step, shadow_pos += shadow_step) {
-        vec3 shadow_screen_pos = distort_shadow_space(shadow_pos) * 0.5 + 0.5;
+    for (int i = 0; i < step_count; ++i) {
+        float s = float(i + 1) * rcp_step_count;
+        float step_end = s * (near_length + far_length * s);
+        float step_length = step_end - step_start;
+        float t = step_start + step_length * dither;
+
+        vec2 falloff_end = air_fog_falloff_integral(
+            volume_start.y + falloff_dir * step_end
+        );
+        vec2 density = (falloff_end - falloff_start) * rcp(falloff_dir)
+            * air_fog_density_scale(volume_start + world_dir * t);
+
+        step_start = step_end;
+        falloff_start = falloff_end;
 
 #if defined SHADOW && !defined PROGRAM_DEFERRED0
+        vec3 shadow_screen_pos
+            = distort_shadow_space(shadow_start_pos + shadow_dir * t) * 0.5
+            + 0.5;
+        bool in_shadow_map = clamp01(shadow_screen_pos) == shadow_screen_pos;
+
         ivec2 shadow_texel = ivec2(
             shadow_screen_pos.xy * shadow_region_res * MC_SHADOW_QUALITY
         );
 
 // Colored light shafts need the shadow color buffer
 #if defined AIR_FOG_COLORED_LIGHT_SHAFTS && defined SHADOW_COLOR
-        float depth0 = texelFetch(shadowtex0, shadow_texel, 0).x;
-        float depth1 = texelFetch(shadowtex1, shadow_texel, 0).x;
-        vec3 color
-            = clamp01(read_shadow_color0(shadow_texel) * 4.0);
-        float color_weight
-            = step(depth0, shadow_screen_pos.z) * step(eps, max_of(color));
+        vec3 shadow = vec3(1.0);
 
-        color = color * color_weight + (1.0 - color_weight);
+        if (in_shadow_map) {
+            float depth0 = texelFetch(shadowtex0, shadow_texel, 0).x;
+            float depth1 = texelFetch(shadowtex1, shadow_texel, 0).x;
+            vec3 color = clamp01(read_shadow_color0(shadow_texel) * 4.0);
+            float color_weight
+                = step(depth0, shadow_screen_pos.z) * step(eps, max_of(color));
 
-        vec3 shadow = step(shadow_screen_pos.z, depth1) * color;
-        shadow = (clamp01(shadow_screen_pos) == shadow_screen_pos)
-            ? shadow
-            : vec3(1.0);
+            color = color * color_weight + (1.0 - color_weight);
+
+            shadow = step(shadow_screen_pos.z, depth1) * color;
+        }
 #else
-        float depth1 = texelFetch(shadowtex1, shadow_texel, 0).x;
-        float shadow = step(
-            float(clamp01(shadow_screen_pos) == shadow_screen_pos)
-                * shadow_screen_pos.z,
-            depth1
-        );
+        float shadow = 1.0;
+
+        if (in_shadow_map) {
+            shadow = step(
+                shadow_screen_pos.z,
+                texelFetch(shadowtex1, shadow_texel, 0).x
+            );
+        }
 #endif
 #else
 #define shadow 1.0
 #endif
-
-        vec2 density = air_fog_density(world_pos) * step_length;
 
         vec3 step_optical_depth
             = fog_params.rayleigh_scattering_coeff * density.x
