@@ -42,6 +42,8 @@ flat in OverworldFogParameters fog_params;
 //   Uniforms
 // ------------
 
+uniform sampler2D colortex4;
+
 uniform sampler3D colortex6; // 3D bubbly worley noise
 #define SAMPLER_WORLEY_BUBBLY colortex6
 uniform sampler3D colortex7; // 3D swirley worley noise
@@ -131,7 +133,7 @@ uniform float biome_may_snow;
 // same integral is taken here, per output texel, over last frame's sky map
 #define SKY_SH_IN_FRAGMENT
 
-uniform sampler2D colortex4;
+uniform bool world_age_changed;
 
 #include "/include/lighting/colors/light_color.glsl"
 #include "/include/utility/random.glsl"
@@ -153,8 +155,10 @@ mat3[3] integrate_sky_sh() {
         vec3 radiance[batch_size];
 
         for (int j = 0; j < batch_size; ++j) {
-            direction[j]
-                = uniform_hemisphere_sample(vec3(0.0, 1.0, 0.0), r2(i + j));
+            direction[j] = uniform_hemisphere_sample(
+                vec3(0.0, 1.0, 0.0),
+                r2(i + j + sample_count * (frameCounter % 16))
+            );
             radiance[j] = texture(colortex4, project_sky(direction[j])).rgb;
         }
 
@@ -185,21 +189,26 @@ void main() {
     ivec2 texel = ivec2(gl_FragCoord.xy);
 
     if (texel.x == sky_map_res.x) { // Store lighting colors
-        sky_map = vec3(0.0);
-        switch (texel.y) {
-            case 0:
-                sky_map = light_color;
-                break;
+        if (texel.y > 1 && texel.y <= 11) {
+        	sky_map = texelFetch(colortex4, texel, 0).rgb;
+        } else {
+            sky_map = vec3(0.0);
+            switch (texel.y) {
+                case 0:
+                    sky_map = light_color;
+                    break;
 
-            case 1:
-                sky_map = ambient_color;
-                break;
+                case 1:
+                    sky_map = ambient_color;
+                    break;
+            }
         }
 
 #ifdef SKY_SH_IN_FRAGMENT
         // Same texels as d4a_generate_sky_sh.csh: 2..10 hold the SH
         // coefficients, 11 the irradiance facing up
         if (texel.y >= 2 && texel.y <= 11) {
+            vec3 previous = sky_map;
             mat3[3] coeff = integrate_sky_sh();
 
             if (texel.y == 11) {
@@ -209,6 +218,8 @@ void main() {
                 int band = texel.y - 2;
                 sky_map = coeff[band / 3][band % 3];
             }
+
+            sky_map = mix(previous, sky_map, world_age_changed ? 1.0 : 0.05);
         }
 #endif
     } else { // Draw sky map

@@ -683,4 +683,10 @@ const float wetnessHalflife         = 70.0;
   #define ATMOSPHERE_SATURATION_BOOST_INTENSITY 0.0
 #endif
 
+// Voxy on Vulkan draws only into render targets of the rendered size. TAAU
+// renders into a corner of full size ones, so the two cannot be combined
+#if defined VOXY && defined IRIS_VULKAN
+  #undef TAAU
+#endif
+
 #endif // SETTINGS_INCLUDED
